@@ -1,0 +1,52 @@
+site_name: Система учёта задач команды
+site_description: Комплект программной документации
+
+theme:
+  name: material
+  language: ru
+
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Тёмная тема
+
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Светлая тема
+
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+
+nav:
+  - Главная: index.md
+  - Документация:
+      - Техническое задание: tz.md
+      - Пояснительная записка: pz.md
+      - Программа и методика испытаний: pmi.md
+  - Автоматизация:
+      - Матрица трассировки: traceability.md
+      - Отчёт о качестве: quality-report.md
+      
+plugins:
+  - search
+
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - toc:
+      permalink: true
+
+hooks:
+  - hooks.py
