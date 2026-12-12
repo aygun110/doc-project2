@@ -209,3 +209,99 @@ def test_missing_test(docs_copy):
         "MISSING_TEST",
         "ФТ-3.6"
     )
+
+# Проверка исправлений по результатам аудита Codex
+
+@pytest.mark.parametrize(
+    "file_name, pattern, replacement, code, fragment",
+    [
+        (
+            "pz.md",
+            r"ФТ-2\.1, ФТ-2\.2, ФТ-2\.3\.",
+            "ФТ-2.1, ФТ-2.2.7, ФТ-2.3.",
+            "INVALID_REFERENCE",
+            "ФТ-2.2.7"
+        ),
+        (
+            "pmi.md",
+            r"^\*\*Проверяемые требования:\*\* ФТ-3\.2$",
+            "**Проверяемые требования:** ФТ-3.2.7",
+            "INVALID_REFERENCE",
+            "ФТ-3.2.7"
+        ),
+        (
+            "pz.md",
+            r"^\*\*ПР-07 —",
+            "**ПР-7 —",
+            "INVALID_DECLARATION",
+            "ПР-7"
+        ),
+        (
+            "pmi.md",
+            r"^\*\*6\.1\.13\. ИСП-13 —",
+            "**6.1.13. ИСП-3 —",
+            "INVALID_DECLARATION",
+            "ИСП-3"
+        ),
+        (
+            "pz.md",
+            r"неприменима:\*\* ОГР-1, ОГР-2\.",
+            "неприменима:** ОГР-1, ОГР-2, ОГР-99.",
+            "UNKNOWN_REQUIREMENT",
+            "ОГР-99"
+        ),
+        (
+            "pz.md",
+            r"неприменима:\*\* ОГР-1, ОГР-2\.",
+            "неприменима:** ОГР-2.",
+            "UNDECLARED_EXCEPTION",
+            "ОГР-1"
+        ),
+        (
+            "pz.md",
+            r"^\|[ \t]*ОГР-1[ \t]*\|[^\n]*$",
+            "",
+            "MISSING_JUSTIFICATION",
+            "ОГР-1"
+        ),
+        (
+            "pz.md",
+            r"^\|[ \t]*ОГР-1[ \t]*\|[^\n]*$",
+            "| ОГР-1 | |",
+            "EMPTY_JUSTIFICATION",
+            "ОГР-1"
+        ),
+        (
+            "pz.md",
+            r"^(\|[ \t]*ОГР-1[ \t]*\|[^\n]*)$",
+            r"\1\n\1",
+            "DUPLICATE_EXCEPTION",
+            "ОГР-1"
+        ),
+        (
+            "pz.md",
+            r"^\*\*Связи с требованиями:\*\* ФТ-3\.5\.$",
+            "**Связи с требованиями:** ФТ-3.5, ОГР-1.",
+            "CONFLICTING_EXCEPTION",
+            "ОГР-1"
+        )
+    ]
+)
+def test_codex_regression(
+    docs_copy,
+    file_name,
+    pattern,
+    replacement,
+    code,
+    fragment
+):
+
+    modify_file(
+        docs_copy / file_name,
+        pattern,
+        replacement
+    )
+
+    errors = validate_documents(docs_copy)
+
+    assert_error(errors, code, fragment)

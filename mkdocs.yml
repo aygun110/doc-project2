@@ -37,7 +37,7 @@ nav:
   - Автоматизация:
       - Матрица трассировки: traceability.md
       - Отчёт о качестве: quality-report.md
-      
+
 plugins:
   - search
 
@@ -50,3 +50,8 @@ markdown_extensions:
 
 hooks:
   - hooks.py
+
+
+validation:
+  links:
+    anchors: warn

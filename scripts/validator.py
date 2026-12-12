@@ -361,6 +361,302 @@ def check_provisions(tz_path, tests):
 
     return errors
 
+def check_identifier_list(
+    value, pattern, file_name, line_number
+):
+    """Проверяет полный формат каждого идентификатора."""
+
+    errors = []
+
+    value = value.strip().removesuffix(".")
+
+    if not value:
+        return errors
+
+    for token in value.split(","):
+
+        token = token.strip()
+
+        if not re.fullmatch(pattern, token):
+
+            errors.append(issue(
+                "INVALID_REFERENCE",
+                file_name,
+                f"Некорректный идентификатор: {token!r}",
+                line_number
+            ))
+
+    return errors
+
+
+def check_raw_markup(path, elements):
+    """Выявляет объявления и ссылки, пропущенные парсером."""
+
+    errors = []
+
+    text = path.read_text(encoding="utf-8-sig")
+
+    parsed_lines = {
+        element["line"] for element in elements
+    }
+
+    labels = {
+        "Связи с требованиями": ID_PATTERN,
+        "Проверяемые требования": ID_PATTERN,
+        "Проверяемые положения ТЗ": r"\d+(?:\.\d+)+"
+    }
+
+    for number, line in enumerate(
+        text.splitlines(), start=1
+    ):
+
+        line = line.strip()
+
+        # Проверяем объявления проектных решений
+        if path.name == "pz.md":
+
+            if re.match(
+                r"^\*\*(?:ПР|PR|PР|ПR)",
+                line
+            ):
+
+                if number not in parsed_lines:
+                    errors.append(issue(
+                        "INVALID_DECLARATION",
+                        path.name,
+                        f"Некорректное объявление ПР: {line}",
+                        number
+                    ))
+
+        # Проверяем объявления испытаний
+        if path.name == "pmi.md":
+
+            if re.match(
+                r"^\*\*(?:6\.\d+\.\d+\.?\s+|ИСП|ISP)",
+                line
+            ):
+
+                if number not in parsed_lines:
+                    errors.append(issue(
+                        "INVALID_DECLARATION",
+                        path.name,
+                        f"Некорректное объявление ИСП: {line}",
+                        number
+                    ))
+
+        # Проверяем исходные строки ссылок
+        for label, pattern in labels.items():
+
+            match = re.match(
+                rf"^\*\*{re.escape(label)}:\*\*[ \t]*(.*)$",
+                line
+            )
+
+            if match:
+
+                errors.extend(
+                    check_identifier_list(
+                        match.group(1),
+                        pattern,
+                        path.name,
+                        number
+                    )
+                )
+
+    return errors
+
+def check_design_exceptions(
+    path, requirements, components
+):
+    """Проверяет перечень и таблицу обоснований."""
+
+    errors = []
+
+    text = path.read_text(encoding="utf-8-sig")
+
+    restriction_ids = {
+        req["id"]
+        for req in requirements
+        if req["type"] == "ОГР"
+    }
+
+    declared = set()
+    justified = set()
+
+    marker_count = 0
+    in_table = False
+
+    for number, line in enumerate(
+        text.splitlines(), start=1
+    ):
+
+        line = line.strip()
+
+        marker = re.match(
+            r"^\*\*Связь с проектными решениями "
+            r"неприменима:\*\*[ \t]*(.*)$",
+            line
+        )
+
+        if marker:
+
+            marker_count += 1
+
+            errors.extend(
+                check_identifier_list(
+                    marker.group(1),
+                    r"ОГР-\d+",
+                    path.name,
+                    number
+                )
+            )
+
+            tokens = (
+                marker.group(1)
+                .strip()
+                .removesuffix(".")
+                .split(",")
+            )
+
+            for token in tokens:
+
+                req_id = token.strip()
+
+                if not re.fullmatch(r"ОГР-\d+", req_id):
+                    continue
+
+                if req_id in declared:
+                    errors.append(issue(
+                        "DUPLICATE_EXCEPTION",
+                        path.name,
+                        f"Повторное указание {req_id}",
+                        number
+                    ))
+
+                declared.add(req_id)
+
+        # Начало таблицы обоснований
+        if (
+            line.startswith("|")
+            and "Обоснование неприменимости" in line
+        ):
+            in_table = True
+            continue
+
+        if in_table and not line.startswith("|"):
+            in_table = False
+
+        if not in_table:
+            continue
+
+        # Пропускаем строку-разделитель таблицы
+        if re.fullmatch(r"[\s|:\-]+", line):
+            continue
+
+        cells = line.strip("|").split("|", 1)
+
+        if len(cells) != 2:
+
+            errors.append(issue(
+                "INVALID_JUSTIFICATION",
+                path.name,
+                "Некорректная строка таблицы обоснований",
+                number
+            ))
+
+            continue
+
+        req_id, reason = [
+            cell.strip() for cell in cells
+        ]
+
+        if not re.fullmatch(r"ОГР-\d+", req_id):
+
+            errors.append(issue(
+                "INVALID_REFERENCE",
+                path.name,
+                f"Некорректный идентификатор: {req_id}",
+                number
+            ))
+
+            continue
+
+        if req_id in justified:
+
+            errors.append(issue(
+                "DUPLICATE_EXCEPTION",
+                path.name,
+                f"Повторное обоснование для {req_id}",
+                number
+            ))
+
+        if not reason or reason in ("—", "-", "–"):
+
+            errors.append(issue(
+                "EMPTY_JUSTIFICATION",
+                path.name,
+                f"{req_id}: отсутствует текст обоснования",
+                number
+            ))
+
+        justified.add(req_id)
+
+    if marker_count > 1:
+
+        errors.append(issue(
+            "DUPLICATE_EXCEPTION",
+            path.name,
+            "Перечень неприменимых связей объявлен повторно"
+        ))
+
+    # Проверяем существование ограничений в ТЗ
+    for req_id in sorted(declared | justified):
+
+        if req_id not in restriction_ids:
+
+            errors.append(issue(
+                "UNKNOWN_REQUIREMENT",
+                path.name,
+                f"Несуществующее ограничение {req_id}"
+            ))
+
+    # Ограничение указано, но обоснование отсутствует
+    for req_id in sorted(declared - justified):
+
+        errors.append(issue(
+            "MISSING_JUSTIFICATION",
+            path.name,
+            f"{req_id}: отсутствует строка обоснования"
+        ))
+
+    # Обоснование есть, но ограничение не объявлено
+    for req_id in sorted(justified - declared):
+
+        errors.append(issue(
+            "UNDECLARED_EXCEPTION",
+            path.name,
+            f"{req_id}: не указан в перечне "
+            "неприменимых связей"
+        ))
+
+    # Проверяем противоречивые связи
+    design_ids = {
+        req_id
+        for component in components
+        for req_id in component["requirements"]
+    }
+
+    for req_id in sorted(declared & design_ids):
+
+        errors.append(issue(
+            "CONFLICTING_EXCEPTION",
+            path.name,
+            f"{req_id}: одновременно связано с ПР "
+            "и объявлено неприменимым"
+        ))
+
+    return errors
+
 
 def validate_documents(docs_dir="docs"):
     """Запускает комплексную проверку документации."""
@@ -415,6 +711,30 @@ def validate_documents(docs_dir="docs"):
     # Проверка ТЗ
     errors.extend(
         check_tz(docs_dir / "tz.md", requirements)
+
+    )
+
+    # Дополнительная проверка исходной разметки
+    errors.extend(
+        check_raw_markup(
+            docs_dir / "pz.md",
+            components
+        )
+    )
+
+    errors.extend(
+        check_raw_markup(
+            docs_dir / "pmi.md",
+            tests
+        )
+    )
+
+    errors.extend(
+        check_design_exceptions(
+            docs_dir / "pz.md",
+            requirements,
+            components
+        )
     )
 
     requirement_ids = {
@@ -430,15 +750,7 @@ def validate_documents(docs_dir="docs"):
         check_references(tests, requirement_ids)
     )
 
-    # Проверка ссылок в обоснованиях
-    for req_id in exceptions:
 
-        if req_id not in requirement_ids:
-            errors.append(issue(
-                "UNKNOWN_REQUIREMENT",
-                "pz.md",
-                f"Обоснование для несуществующего {req_id}"
-            ))
 
     # Проверка покрытия требований
     matrix = build_matrix(

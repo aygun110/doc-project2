@@ -8,6 +8,17 @@ ID_PATTERN = (
     r"(?:БТ-\d+|ФТ-\d+\.\d+|НФТ-\d{2}|ОГР-\d+)"
 )
 
+def parse_identifiers(value, pattern=ID_PATTERN):
+    """Извлекает только идентификаторы корректного формата."""
+
+    value = value.strip().removesuffix(".")
+
+    return [
+        token.strip()
+        for token in value.split(",")
+        if re.fullmatch(pattern, token.strip())
+    ]
+
 
 def parse_tz(text, file_name):
     """Извлекает требования технического задания."""
@@ -25,10 +36,7 @@ def parse_tz(text, file_name):
 
         section, element_id, links, description = match.groups()
 
-        business_requirements = re.findall(
-            rf"\b{ID_PATTERN}\b",
-            links or ""
-        )
+        business_requirements = parse_identifiers(links or "")
 
         elements.append({
             "id": element_id,
@@ -85,10 +93,11 @@ def parse_pz(text, file_name):
             re.MULTILINE
         )
 
-        requirements = re.findall(
-            rf"\b{ID_PATTERN}\b",
-            " ".join(references)
-        )
+        requirements = [
+    req_id
+    for reference in references
+    for req_id in parse_identifiers(reference)
+]
 
         elements.append({
             "id": match.group(1),
@@ -121,8 +130,8 @@ def parse_design_exceptions(file_path):
         return exceptions
 
     declared = set(
-        re.findall(r"\bОГР-\d+\b", marker.group(1))
-    )
+    parse_identifiers(marker.group(1), r"ОГР-\d+")
+)
 
     # Область таблицы с обоснованиями
     block = re.split(
@@ -203,10 +212,14 @@ def parse_pmi(text, file_name):
             re.MULTILINE
         )
 
-        provisions = re.findall(
-            r"\b\d+(?:\.\d+)+\b",
-            " ".join(provision_references)
-        )
+        provisions = [
+    number
+    for reference in provision_references
+    for number in parse_identifiers(
+        reference,
+        r"\d+(?:\.\d+)+"
+    )
+]
 
         # Формируем структурированные данные
         elements.append({
